@@ -60,8 +60,9 @@ enum EmulationCore: CaseIterable {
          PokeDaisyGB,
          PokeDaisyGBA,
          PokeDaisyDS,
-         Bismuth
-    
+         Bismuth,
+         FCEUmm
+        
     var name: String {
         switch self {
         case .Nestopia:
@@ -170,6 +171,8 @@ enum EmulationCore: CaseIterable {
             "PokeDaisy DS"
         case .Bismuth:
             "Bismuth"
+        case .FCEUmm:
+            "FCEUmm"
         }
     }
     
@@ -185,8 +188,9 @@ enum EmulationCore: CaseIterable {
         }
 #endif
         switch self {
-        case .Nestopia, .Bismuth:
+        case .Nestopia, .Bismuth, .FCEUmm:
             return [.nes]
+
         case .Snes9x, .bsnes, .bsnesJG:
             return [.snes]
         case .PicoDrive:
