@@ -12,6 +12,9 @@
   </p>
 </div>
 
+> 本仓库是 [Manic-EMU/ManicEMU](https://github.com/Manic-EMU/ManicEMU) 的私人 fork，
+> 仅用于个人 iOS 侧载测试（加 FCEUmm 核心 + rawRAM 金手指）。
+> 所有原版权归原作者，改动仅本地/个人使用。
 Manic EMU is an all-in-one retro game emulator for iOS. It brings console,
 arcade, computer, and mobile Java systems into one app while keeping a clean,
 sleek UI and smooth gameplay-focused controls.
