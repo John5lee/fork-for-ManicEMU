@@ -1,6 +1,8 @@
 name: Build ManicEmu IPA
 
 on:
+  push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -8,45 +10,65 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
-          lfs: true
           submodules: recursive
 
-      - name: Fix empty submodules
+      - name: Select Xcode
         run: |
-          cd Dependencies
-          # Daiuno 的 CollectionViewPagingLayout 是空壳，换原作者源
-          if [ ! -f CollectionViewPagingLayout/Package.swift ]; then
-            rm -rf CollectionViewPagingLayout
-            git clone --depth 1 https://github.com/amirdaw/CollectionViewPagingLayout.git CollectionViewPagingLayout
-          fi
-          # 兜底：其它 Daiuno 依赖若也空壳，自动报出来方便定位
-          for d in Libretro DeltaCore DNSPageView IceCream ProHUD StikJIT SwiftCloudDrive; do
-            if [ -d "$d" ] && [ -z "$(ls -A $d)" ]; then
-              echo "::warning::$d 是空目录，可能也是坏 submodule"
-            fi
-          done
-          ls -la
+          sudo xcode-select -s /Applications/Xcode_16.4.app
+          xcodebuild -version
 
-      - name: Build unsigned IPA
-        working-directory: ManicEmu
+      # ---- 如需二进制托管的核心，从这里拉（示例，按你实际仓结构调整）----
+      # - name: Fetch prebuilt cores
+      #   run: |
+      #     git clone --depth 1 https://github.com/你的用户/核心二进制仓.git cores_bin
+      #     cp -R cores_bin/Cores/* Cores/ 2>/dev/null || true
+      #     ls -la Cores/
+
+      - name: Show schemes
         run: |
-          xcodebuild -project ManicEmu.xcodeproj \
+          echo "===== xcodebuild -list (project) ====="
+          xcodebuild -list -project ManicEmu.xcodeproj || true
+          echo "===== xcodebuild -list (workspace, if any) ====="
+          if [ -d ManicEmu.xcworkspace ]; then
+            xcodebuild -list -workspace ManicEmu.xcworkspace || true
+          fi
+          echo "===== xcshareddata schemes ====="
+          ls -la ManicEmu.xcodeproj/xcshareddata/xcschemes/ 2>/dev/null || echo "no shared schemes"
+
+      - name: Build & Archive
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ManicEmu.xcodeproj \
             -scheme ManicEmu \
             -configuration Release \
             -sdk iphoneos \
-            -archivePath $PWD/build/ManicEmu.xcarchive \
+            -archivePath "$PWD/build/ManicEmu.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIED="" \
+            archive | xcpretty || \
+          xcodebuild \
+            -project ManicEmu.xcodeproj \
+            -scheme ManicEmu \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$PWD/build/ManicEmu.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             PROVISIONING_PROFILE_SPECIFIED="" \
             archive
+
           mkdir -p Payload
           cp -R build/ManicEmu.xcarchive/Products/Applications/ManicEmu.app Payload/
           zip -qry ManicEmu.ipa Payload
+          ls -la ManicEmu.ipa
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
         with:
-          name: manic-unsigned-ipa
-          path: ManicEmu/ManicEmu.ipa
-          retention-days: 1
+          name: ManicEmu-ipa
+          path: ManicEmu.ipa
