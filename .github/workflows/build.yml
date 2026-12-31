@@ -1,5 +1,8 @@
 name: Build ManicEmu IPA
-on: workflow_dispatch
+
+on:
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: macos-15
@@ -10,11 +13,27 @@ jobs:
           lfs: true
           submodules: recursive
 
+      - name: Fix empty submodules
+        run: |
+          cd Dependencies
+          # Daiuno 的 CollectionViewPagingLayout 是空壳，换原作者源
+          if [ ! -f CollectionViewPagingLayout/Package.swift ]; then
+            rm -rf CollectionViewPagingLayout
+            git clone --depth 1 https://github.com/amirdaw/CollectionViewPagingLayout.git CollectionViewPagingLayout
+          fi
+          # 兜底：其它 Daiuno 依赖若也空壳，自动报出来方便定位
+          for d in Libretro DeltaCore DNSPageView IceCream ProHUD StikJIT SwiftCloudDrive; do
+            if [ -d "$d" ] && [ -z "$(ls -A $d)" ]; then
+              echo "::warning::$d 是空目录，可能也是坏 submodule"
+            fi
+          done
+          ls -la
+
       - name: Fetch fceumm dylib
         run: |
           cd Cores
           mkdir -p fceumm.libretro.framework
-          curl -LO https://buildbot.libretro.com/nightly/apple/ios/latest/fceumm_libretro_ios.dylib.zip
+          curl -LO https://buildbot.libretro.com/nightly/apple/ios/fceumm_libretro_ios.dylib.zip
           unzip -o fceumm_libretro_ios.dylib.zip
           mv fceumm_libretro_ios.dylib fceumm.libretro.framework/fceumm.libretro
           rm -f fceumm_libretro_ios.dylib.zip
