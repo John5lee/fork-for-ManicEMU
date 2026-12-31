@@ -9,7 +9,8 @@ jobs:
         with:
           lfs: true              # ← 关键：拉 Cores 里的 framework
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.2.app
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app   # ← 改成 16.4（macos-15 默认就有）
+          xcodebuild -version
       - name: Build unsigned IPA
         working-directory: ManicEmu        # ← 按你仓库实际 .xcodeproj 目录改
         run: |
