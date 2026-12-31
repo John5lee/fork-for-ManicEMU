@@ -81,7 +81,8 @@ struct NES: DeltaCoreProtocol {
     var supportedCheatFormats: Set<CheatFormat> {
         let gameGenie6Format = CheatFormat(name: NSLocalizedString("Game Genie (6)", comment: ""), format: "XXXXXX", type: .gameGenie6, allowedCodeCharacters: .letters)
         let gameGenie8Format = CheatFormat(name: NSLocalizedString("Game Genie (8)", comment: ""), format: "XXXXXXXX", type: .gameGenie8, allowedCodeCharacters: .letters)
-        return [gameGenie6Format, gameGenie8Format]
+        let rawRAMFormat = CheatFormat(name: NSLocalizedString("Raw RAM (AAAA:VV)", comment: ""), format: "AAAA:VV", type: .rawRAM, allowedCodeCharacters: .alphanumerics.union(.init(charactersIn: ":")))
+        return [gameGenie6Format, gameGenie8Format, rawRAMFormat]
     }
     
     var emulatorBridge: EmulatorBridging { NESEmulatorBridge.shared }
