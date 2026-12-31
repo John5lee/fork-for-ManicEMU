@@ -8,6 +8,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
+      - name: Fetch fceumm dylib
+        run: |
+          cd ManicEmu/ManicEmu/Cores
+          curl -LO https://buildbot.libretro.com/nightly/apple/ios/latest/fceumm_libretro_ios.dylib.zip
+          unzip -o fceumm_libretro_ios.dylib.zip
+          mv fceumm_libretro_ios.dylib fceumm.libretro.framework/fceumm.libretro
+          rm -f fceumm_libretro_ios.dylib.zip
+          ls -la fceumm.libretro.framework/
+          file fceumm.libretro.framework/fceumm.libretro
       - name: Select Xcode
         run: |
           sudo xcode-select -s /Applications/Xcode_16.4.app
