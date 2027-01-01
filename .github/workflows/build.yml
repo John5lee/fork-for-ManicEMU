@@ -1,5 +1,7 @@
 name: Build ManicEmu IPA
+
 on: workflow_dispatch
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -45,44 +47,45 @@ jobs:
         working-directory: ManicEmu
         timeout-minutes: 50
         run: |
-          # 1. 先解析依赖，让 SFSafeSymbols 落地到 DerivedData
+          # 解析依赖（Xcode 26 原生兼容 SFSafeSymbols，无需再删 Tab+SFSymbol.swift）
           xcodebuild -project ManicEmu.xcodeproj -scheme ManicEmuSideload \
             -resolvePackageDependencies || true
 
-          # 2. 删掉与 Xcode16.4 不兼容的 iOS18 Tab 扩展（侧载用不到）
-          SF_DIR=$(find ~/Library/Developer/Xcode/DerivedData -type d -name SFSafeSymbols 2>/dev/null | head -1)
-          echo "SFSafeSymbols dir: $SF_DIR"
-          find ~/Library/Developer/Xcode/DerivedData -name "Tab+SFSymbol.swift" -delete 2>/dev/null
-          echo "✅ 已删除 Tab+SFSymbol.swift（若有）"
-
-          # 3. 正常 archive
+          # archive：关键是 -disableBuildToolPlugins，关掉 R.swift 插件
+          # 否则会生成 R.generated.swift 却找不到 RswiftResources，导致编译失败
           xcodebuild -project ManicEmu.xcodeproj \
             -scheme ManicEmuSideload \
             -configuration Release \
             -sdk iphoneos \
             -archivePath $PWD/build/ManicEmu.xcarchive \
-            -skipPackagePluginValidation -skipMacroValidation \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -disableBuildToolPlugins \
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIED="" \
-            archive 2>&1 | tee build.log | tail -5
+            archive 2>&1 | tee build.log | tail -20
 
           echo "===== error 检查 ====="
           grep -nE "error:" build.log | head -20 || true
 
-          # 4. 出包
+          # 出包：统一产物落到 workspace 根目录，避免 upload 路径对不上
           if [ -d build/ManicEmu.xcarchive ]; then
+            rm -rf Payload ManicEmu.ipa
             mkdir -p Payload
             cp -R build/ManicEmu.xcarchive/Products/Applications/*.app Payload/
             zip -qry ManicEmu.ipa Payload
             cp ManicEmu.ipa $GITHUB_WORKSPACE/ManicEmu.ipa
+            echo "===== 包内容核对 ====="
             ls -la ManicEmu.ipa
+            unzip -l ManicEmu.ipa | grep -E "\.dylib|ManicEmu|Info.plist" | head -20
+          else
+            echo "::error::xcarchive 未生成，出包失败"
+            exit 1
           fi
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: manic-unsigned-ipa
-          path: |
-            ManicEmu.ipa
-            ManicEmu/ManicEmu.ipa
-          if-no-files-found: warn
+          path: ManicEmu.ipa
+          if-no-files-found: error
           retention-days: 1
