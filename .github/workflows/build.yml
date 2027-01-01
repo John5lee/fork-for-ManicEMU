@@ -1,74 +1,73 @@
 name: Build ManicEmu IPA
+on: workflow_dispatch
 
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          lfs: true
 
-      - name: Select Xcode
+      - name: Fetch fceumm dylib
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.4.app
-          xcodebuild -version
-
-      # ---- 如需二进制托管的核心，从这里拉（示例，按你实际仓结构调整）----
-      # - name: Fetch prebuilt cores
-      #   run: |
-      #     git clone --depth 1 https://github.com/你的用户/核心二进制仓.git cores_bin
-      #     cp -R cores_bin/Cores/* Cores/ 2>/dev/null || true
-      #     ls -la Cores/
+          cd Cores
+          URL="https://buildbot.libretro.com/nightly/apple/ios/latest/fceumm_libretro_ios.dylib.zip"
+          echo "=== 下载 $URL ==="
+          for i in 1 2 3 4 5; do
+            curl -fL --retry 3 --connect-timeout 20 --max-time 180 -o fceumm.zip "$URL" && break
+            echo "第 $i 次失败，10s 后重试"; sleep 10
+          done
+          echo "=== 校验 ==="
+          ls -la fceumm.zip
+          file fceumm.zip
+          if ! unzip -t fceumm.zip >/dev/null 2>&1; then
+            echo "::error::不是有效zip，前500字节："
+            head -c 500 fceumm.zip; echo
+            exit 1
+          fi
+          unzip -o fceumm.zip
+          mkdir -p fceumm.libretro.framework
+          mv fceumm_libretro_ios.dylib fceumm.libretro.framework/fceumm.libretro
+          rm -f fceumm.zip
+          echo "=== 结果 ==="
+          ls -la fceumm.libretro.framework/
+          file fceumm.libretro.framework/fceumm.libretro
 
       - name: Show schemes
+        working-directory: ManicEmu
         run: |
-          echo "===== xcodebuild -list (project) ====="
+          echo "=== pwd ==="; pwd; ls -la
+          echo "=== xcodebuild -list ==="
           xcodebuild -list -project ManicEmu.xcodeproj || true
-          echo "===== xcodebuild -list (workspace, if any) ====="
-          if [ -d ManicEmu.xcworkspace ]; then
-            xcodebuild -list -workspace ManicEmu.xcworkspace || true
-          fi
-          echo "===== xcshareddata schemes ====="
+          echo "=== shared schemes ==="
           ls -la ManicEmu.xcodeproj/xcshareddata/xcschemes/ 2>/dev/null || echo "no shared schemes"
 
-      - name: Build & Archive
+      - name: Build unsigned IPA
+        working-directory: ManicEmu
         run: |
-          set -o pipefail
-          xcodebuild \
-            -project ManicEmu.xcodeproj \
+          xcodebuild -project ManicEmu.xcodeproj \
             -scheme ManicEmu \
             -configuration Release \
             -sdk iphoneos \
-            -archivePath "$PWD/build/ManicEmu.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY="" \
-            PROVISIONING_PROFILE_SPECIFIED="" \
-            archive | xcpretty || \
-          xcodebuild \
-            -project ManicEmu.xcodeproj \
-            -scheme ManicEmu \
-            -configuration Release \
-            -sdk iphoneos \
-            -archivePath "$PWD/build/ManicEmu.xcarchive" \
+            -archivePath $PWD/build/ManicEmu.xcarchive \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             PROVISIONING_PROFILE_SPECIFIED="" \
             archive
-
           mkdir -p Payload
           cp -R build/ManicEmu.xcarchive/Products/Applications/ManicEmu.app Payload/
           zip -qry ManicEmu.ipa Payload
+          echo "=== ipa ==="
           ls -la ManicEmu.ipa
 
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: ManicEmu-ipa
-          path: ManicEmu.ipa
+          name: manic-unsigned-ipa
+          path: ManicEmu/ManicEmu.ipa
+          retention-days: 1
