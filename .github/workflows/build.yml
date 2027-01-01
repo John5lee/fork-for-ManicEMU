@@ -47,12 +47,11 @@ jobs:
         working-directory: ManicEmu
         timeout-minutes: 50
         run: |
-          # 解析依赖（Xcode 26 原生兼容 SFSafeSymbols，无需再删 Tab+SFSymbol.swift）
           xcodebuild -project ManicEmu.xcodeproj -scheme ManicEmuSideload \
             -resolvePackageDependencies || true
 
-          # archive：关键是 -disableBuildToolPlugins，关掉 R.swift 插件
-          # 否则会生成 R.generated.swift 却找不到 RswiftResources，导致编译失败
+          # 关键：不用 -disableBuildToolPlugins（否则 R.generated.swift 没了，源码报找不到 R）
+          # 保留 R.swift 插件执行，只跳过插件/宏校验
           xcodebuild -project ManicEmu.xcodeproj \
             -scheme ManicEmuSideload \
             -configuration Release \
@@ -60,14 +59,12 @@ jobs:
             -archivePath $PWD/build/ManicEmu.xcarchive \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            -disableBuildToolPlugins \
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIED="" \
             archive 2>&1 | tee build.log | tail -20
 
           echo "===== error 检查 ====="
-          grep -nE "error:" build.log | head -20 || true
+          grep -nE "error:" build.log | head -30 || true
 
-          # 出包：统一产物落到 workspace 根目录，避免 upload 路径对不上
           if [ -d build/ManicEmu.xcarchive ]; then
             rm -rf Payload ManicEmu.ipa
             mkdir -p Payload
