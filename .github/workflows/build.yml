@@ -1,6 +1,5 @@
 name: Build ManicEmu IPA
 on: workflow_dispatch
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -18,56 +17,66 @@ jobs:
         run: |
           cd Cores
           URL="https://buildbot.libretro.com/nightly/apple/ios/latest/fceumm_libretro_ios.dylib.zip"
-          echo "=== 下载 $URL ==="
           for i in 1 2 3 4 5; do
             curl -fL --retry 3 --connect-timeout 20 --max-time 180 -o fceumm.zip "$URL" && break
             echo "第 $i 次失败，10s 后重试"; sleep 10
           done
-          echo "=== 校验 ==="
-          ls -la fceumm.zip
-          file fceumm.zip
           if ! unzip -t fceumm.zip >/dev/null 2>&1; then
-            echo "::error::不是有效zip，前500字节："
-            head -c 500 fceumm.zip; echo
-            exit 1
+            echo "::warning::fceumm下载失败，跳过（出包后手动塞核心）"
+            head -c 500 fceumm.zip || true
+            rm -f fceumm.zip
+            exit 0
           fi
           unzip -o fceumm.zip
           mkdir -p fceumm.libretro.framework
           mv fceumm_libretro_ios.dylib fceumm.libretro.framework/fceumm.libretro
           rm -f fceumm.zip
-          echo "=== 结果 ==="
-          ls -la fceumm.libretro.framework/
           file fceumm.libretro.framework/fceumm.libretro
 
-      - name: Show schemes
-        working-directory: ManicEmu
+      - name: Locate project & build
         run: |
-          echo "=== pwd ==="; pwd; ls -la
-          echo "=== xcodebuild -list ==="
-          xcodebuild -list -project ManicEmu.xcodeproj || true
-          echo "=== shared schemes ==="
-          ls -la ManicEmu.xcodeproj/xcshareddata/xcschemes/ 2>/dev/null || echo "no shared schemes"
+          set -e
+          echo "===== 仓库根目录 ====="
+          pwd; ls -la
+          echo "===== 所有 xcodeproj / xcworkspace ====="
+          find . -maxdepth 4 \( -name "*.xcodeproj" -o -name "*.xcworkspace" \) -not -path "*/DerivedData/*" 2>/dev/null
 
-      - name: Build unsigned IPA
-        working-directory: ManicEmu
-        run: |
-          xcodebuild -project ManicEmu.xcodeproj \
-            -scheme ManicEmu \
-            -configuration Release \
-            -sdk iphoneos \
-            -archivePath $PWD/build/ManicEmu.xcarchive \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY="" \
-            PROVISIONING_PROFILE_SPECIFIED="" \
+          # 自动挑工程：优先 workspace，其次 xcodeproj
+          PROJ=$(find . -maxdepth 4 -name "*.xcworkspace" -not -path "*/DerivedData/*" 2>/dev/null | head -1)
+          if [ -n "$PROJ" ]; then
+            FLAG="-workspace"; TARGET="$PROJ"
+          else
+            PROJ=$(find . -maxdepth 4 -name "*.xcodeproj" -not -path "*/DerivedData/*" 2>/dev/null | head -1)
+            FLAG="-project"; TARGET="$PROJ"
+          fi
+          if [ -z "$TARGET" ]; then
+            echo "::error::没找到任何 xcodeproj/xcworkspace，目录树如下："
+            find . -maxdepth 3 -type d | head -60
+            exit 1
+          fi
+          echo "===== 选用: $FLAG $TARGET ====="
+          DIR=$(dirname "$TARGET")
+          SCHEME=$(xcodebuild -list $FLAG "$TARGET" 2>/dev/null | awk '/Schemes:/{f=1;next} f && NF{print $1; exit}')
+          echo "===== 选用 scheme: $SCHEME ====="
+          [ -z "$SCHEME" ] && { echo "::error::没解析到 scheme"; xcodebuild -list $FLAG "$TARGET" || true; exit 1; }
+
+          echo "===== archive ====="
+          xcodebuild $FLAG "$TARGET" -scheme "$SCHEME" \
+            -configuration Release -sdk iphoneos \
+            -archivePath "$PWD/build/ManicEmu.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIED="" \
             archive
+
+          echo "===== 打包 IPA ====="
+          APP=$(find build/ManicEmu.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -1)
+          echo "app: $APP"
           mkdir -p Payload
-          cp -R build/ManicEmu.xcarchive/Products/Applications/ManicEmu.app Payload/
+          cp -R "$APP" Payload/
           zip -qry ManicEmu.ipa Payload
-          echo "=== ipa ==="
           ls -la ManicEmu.ipa
 
       - uses: actions/upload-artifact@v4
         with:
           name: manic-unsigned-ipa
-          path: ManicEmu/ManicEmu.ipa
+          path: ManicEmu.ipa
           retention-days: 1
