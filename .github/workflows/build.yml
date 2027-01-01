@@ -45,7 +45,7 @@ jobs:
         working-directory: ManicEmu
         run: |
           xcodebuild -project ManicEmu.xcodeproj \
-            -scheme ManicEmu \
+            -target ManicEmu \
             -configuration Release \
             -sdk iphoneos \
             -archivePath $PWD/build/ManicEmu.xcarchive \
