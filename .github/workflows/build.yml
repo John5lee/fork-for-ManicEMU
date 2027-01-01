@@ -45,17 +45,16 @@ jobs:
         working-directory: ManicEmu
         run: |
           xcodebuild -project ManicEmu.xcodeproj \
-            -target ManicEmu \
+            -scheme ManicEmuSideload \
             -configuration Release \
             -sdk iphoneos \
+            -archivePath $PWD/build/ManicEmu.xcarchive \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             PROVISIONING_PROFILE_SPECIFIED="" \
-            build
-          APP_PATH=$(find build -name "ManicEmu.app" -type d | head -n 1)
-          echo "Found app at: $APP_PATH"
+            archive
           mkdir -p Payload
-          cp -R "$APP_PATH" Payload/
+          cp -R build/ManicEmu.xcarchive/Products/Applications/*.app Payload/
           zip -qry ManicEmu.ipa Payload
           ls -la ManicEmu.ipa
 
