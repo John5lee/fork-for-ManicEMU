@@ -21,7 +21,6 @@ jobs:
           git submodule sync --recursive
           git submodule update --init --recursive --force
           git lfs pull || true
-          echo "=== Dependencies 检查 ==="
           for d in Dependencies/*/; do
             if [ -f "$d/Package.swift" ]; then echo "OK  $d"; else echo "MISSING $d/Package.swift"; fi
           done
@@ -30,31 +29,50 @@ jobs:
       - name: Fetch fceumm binary into framework
         run: |
           FW="$GITHUB_WORKSPACE/Cores/fceumm.libretro.framework"
-          echo "目标 framework: $FW"
-          ls -la "$FW" || { echo "::error::fceumm framework 目录不存在"; exit 1; }
+          ls -la "$FW" || { echo "::error::fceumm framework 不存在"; exit 1; }
           URL="https://buildbot.libretro.com/nightly/apple/ios/latest/fceumm_libretro_ios.dylib.zip"
           for i in 1 2 3 4 5; do
             curl -fL --retry 3 --connect-timeout 20 --max-time 180 -o /tmp/fceumm.zip "$URL" && break
             echo "第 $i 次失败，10s 后重试"; sleep 10
           done
-          if ! unzip -t /tmp/fceumm.zip >/dev/null 2>&1; then
+          if unzip -t /tmp/fceumm.zip >/dev/null 2>&1; then
+            cd /tmp && unzip -o fceumm.zip
+            cp /tmp/fceumm_libretro_ios.dylib "$FW/fceumm.libretro"
+            chmod +x "$FW/fceumm.libretro"
+            file "$FW/fceumm.libretro"
+          else
             echo "::warning::fceumm下载失败，核心可能加载不了"
-            rm -f /tmp/fceumm.zip; exit 0
           fi
-          cd /tmp && unzip -o fceumm.zip
-          cp /tmp/fceumm_libretro_ios.dylib "$FW/fceumm.libretro"
-          chmod +x "$FW/fceumm.libretro"
           rm -f /tmp/fceumm.zip
-          ls -la "$FW" && file "$FW/fceumm.libretro"
+
+      - name: Disable R.swift plugin in scheme
+        run: |
+          # 从 ManicEmuSideload scheme 里移除 BuildToolPlugins 段，让 R.swift 插件完全不跑
+          SCHEME_DIR="$GITHUB_WORKSPACE/ManicEmu/ManicEmu.xcworkspace/xcshareddata/xcschemes"
+          SCHEME="$SCHEME_DIR/ManicEmuSideload.xcscheme"
+          echo "=== 找 scheme ==="
+          if [ ! -f "$SCHEME" ]; then
+            SCHEME=$(find "$GITHUB_WORKSPACE/ManicEmu" -name "ManicEmuSideload.xcscheme" | head -1)
+          fi
+          echo "SCHEME=$SCHEME"
+          if [ -f "$SCHEME" ]; then
+            cp "$SCHEME" "$SCHEME.bak"
+            # 删掉 <BuildToolPlugins>...</BuildToolPlugins> 整段（可能跨行）
+            perl -0pi -e 's/\s*<BuildToolPlugins>.*?<\/BuildToolPlugins>//gs' "$SCHEME"
+            echo "=== 处理后的 BuildToolPlugins 段（应为空）==="
+            grep -c "BuildToolPlugins" "$SCHEME" || true
+            echo "✅ 已尝试剥离 scheme 中的插件"
+          else
+            echo "::warning::没找到 ManicEmuSideload.xcscheme，跳过剥离（依赖 skip 参数）"
+          fi
 
       - name: Build unsigned IPA
         timeout-minutes: 50
         run: |
           PROJ="$GITHUB_WORKSPACE/ManicEmu/ManicEmu.xcodeproj"
-          echo "工程路径: $PROJ"
           ls -la "$PROJ" || { echo "::error::找不到 xcodeproj"; exit 1; }
 
-          # build + 跳过插件/宏校验（CI 里 R.swift 插件校验不过会直接 BUILD FAILED）
+          # 双保险：skip 插件/宏校验 + scheme 已剥离插件
           xcodebuild -project "$PROJ" \
             -scheme ManicEmuSideload \
             -configuration Release \
@@ -63,7 +81,7 @@ jobs:
             -skipPackagePluginValidation \
             -skipMacroValidation \
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIED="" \
-            build 2>&1 | tee "$GITHUB_WORKSPACE/build.log" | tail -20
+            build 2>&1 | tee "$GITHUB_WORKSPACE/build.log" | tail -25
 
           echo "===== error 检查 ====="
           grep -nE "error:" "$GITHUB_WORKSPACE/build.log" | head -30 || true
