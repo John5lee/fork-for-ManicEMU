@@ -16,32 +16,43 @@ jobs:
           lfs: true
           submodules: recursive
 
-      - name: Ensure submodules
+      - name: Ensure submodules & LFS
         run: |
           git submodule sync --recursive
           git submodule update --init --recursive --force
+          git lfs pull || true
           echo "=== Dependencies 检查 ==="
           for d in Dependencies/*/; do
             if [ -f "$d/Package.swift" ]; then echo "OK  $d"; else echo "MISSING $d/Package.swift"; fi
           done
+          echo "=== Cores 里的 framework ==="
+          ls -la "$GITHUB_WORKSPACE/Cores" | head -40
 
-      - name: Fetch fceumm dylib
+      - name: Fetch fceumm binary into framework
         run: |
-          cd "$GITHUB_WORKSPACE/Cores"
+          # 你的仓库 Cores/fceumm.libretro.framework/ 已有 Info.plist 壳，缺二进制本体
+          # 下载 libretro nightly 的 iOS dylib，改名成 fceumm.libretro 塞进 framework
+          FW="$GITHUB_WORKSPACE/Cores/fceumm.libretro.framework"
+          echo "目标 framework: $FW"
+          ls -la "$FW" || { echo "::error::fceumm framework 目录不存在"; exit 1; }
+
           URL="https://buildbot.libretro.com/nightly/apple/ios/latest/fceumm_libretro_ios.dylib.zip"
           for i in 1 2 3 4 5; do
-            curl -fL --retry 3 --connect-timeout 20 --max-time 180 -o fceumm.zip "$URL" && break
+            curl -fL --retry 3 --connect-timeout 20 --max-time 180 -o /tmp/fceumm.zip "$URL" && break
             echo "第 $i 次失败，10s 后重试"; sleep 10
           done
-          if ! unzip -t fceumm.zip >/dev/null 2>&1; then
-            echo "::warning::fceumm下载失败，出包后手动塞核心"
-            rm -f fceumm.zip; exit 0
+          if ! unzip -t /tmp/fceumm.zip >/dev/null 2>&1; then
+            echo "::warning::fceumm下载失败，将用仓库里现有的（可能是空壳），核心可能加载不了"
+            rm -f /tmp/fceumm.zip; exit 0
           fi
-          unzip -o fceumm.zip
-          mkdir -p fceumm.libretro.framework
-          mv fceumm_libretro_ios.dylib fceumm.libretro.framework/fceumm.libretro
-          rm -f fceumm.zip
-          file fceumm.libretro.framework/fceumm.libretro
+          cd /tmp && unzip -o fceumm.zip
+          # 二进制改名成 framework 期望的名字（无扩展名，与 Info.plist 的 executable 对应）
+          cp /tmp/fceumm_libretro_ios.dylib "$FW/fceumm.libretro"
+          chmod +x "$FW/fceumm.libretro"
+          rm -f /tmp/fceumm.zip
+          echo "=== 塞入后 framework 内容 ==="
+          ls -la "$FW"
+          file "$FW/fceumm.libretro"
 
       - name: Build unsigned IPA
         timeout-minutes: 50
@@ -50,7 +61,7 @@ jobs:
           echo "工程路径: $PROJ"
           ls -la "$PROJ" || { echo "::error::找不到 xcodeproj"; exit 1; }
 
-          # 等价 README 的 Cmd+R：用 build、不跳过插件校验，让 R.swift 完整链接
+          # 等价 README 的 Cmd+R：build（非 archive），不跳插件校验，R.swift 完整链接
           xcodebuild -project "$PROJ" \
             -scheme ManicEmuSideload \
             -configuration Release \
@@ -72,11 +83,10 @@ jobs:
             cp -R "$APP_PATH" Payload/
             zip -qry ManicEmu.ipa Payload
             ls -la ManicEmu.ipa
-            echo "===== 包内容核对 ====="
-            unzip -l ManicEmu.ipa | grep -E "\.dylib|\.framework|Info\.plist|System" | head -30
+            echo "===== 包内容核对（重点看 fceumm 核心进没进）====="
+            unzip -l ManicEmu.ipa | grep -E "fceumm|\.framework|Info\.plist|System" | head -40
           else
             echo "::error::未找到 .app，出包失败"
-            echo "--- Products 目录树 ---"
             find "$GITHUB_WORKSPACE/build/DerivedData/Build/Products" -maxdepth 3 2>/dev/null | head -40
             exit 1
           fi
